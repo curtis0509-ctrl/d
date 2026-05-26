@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 藍牙音響控制面板</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #1a1a2e;
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .container {
+    max-width: 520px;
+    width: 100%;
+    padding: 24px;
+  }
+  .card {
+    background: #16213e;
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 16px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  }
+  h1 { font-size: 20px; margin-bottom: 16px; color: #0f3460; text-align: center; }
+  h2 { font-size: 14px; margin-bottom: 12px; color: #aaa; text-transform: uppercase; letter-spacing: 1px; }
+  .conn-row { display: flex; gap: 8px; }
+  .conn-row input { flex: 1; }
+  input, select {
+    background: #0f3460;
+    border: 1px solid #1a4a8a;
+    color: #eee;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+    transition: border 0.2s;
+  }
+  input:focus { border-color: #e94560; }
+  input[type="color"] {
+    width: 100%;
+    height: 48px;
+    padding: 4px;
+    cursor: pointer;
+  }
+  input[type="range"] {
+    width: 100%;
+    -webkit-appearance: none;
+    background: #0f3460;
+    height: 6px;
+    border-radius: 3px;
+    padding: 0;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #e94560;
+    cursor: pointer;
+  }
+  .btn {
+    background: #e94560;
+    color: #fff;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #d63851; }
+  .btn:active { transform: scale(0.96); }
+  .btn-outline {
+    background: transparent;
+    border: 1px solid #e94560;
+    color: #e94560;
+  }
+  .btn-outline:hover { background: #e94560; color: #fff; }
+  .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+  .status-dot {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+  .status-dot.online { background: #4ecca3; box-shadow: 0 0 8px #4ecca3; }
+  .status-dot.offline { background: #e94560; box-shadow: 0 0 8px #e94560; }
+
+  .grid-8 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .led-btn {
+    aspect-ratio: 1;
+    border-radius: 12px;
+    border: 2px solid #333;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: rgba(255,255,255,0.6);
+    transition: border-color 0.2s, transform 0.15s;
+    position: relative;
+  }
+  .led-btn:hover { transform: scale(1.05); }
+  .led-btn.active { border-color: #e94560; }
+  .led-btn .led-num {
+    position: absolute;
+    bottom: 4px;
+    right: 6px;
+    font-size: 9px;
+    opacity: 0.5;
+  }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .preset-btn {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: border-color 0.2s, transform 0.15s;
+  }
+  .preset-btn:hover { transform: scale(1.15); border-color: #fff; }
+
+  .vol-bar-bg {
+    background: #0f3460;
+    border-radius: 8px;
+    height: 12px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .vol-bar-fill {
+    height: 100%;
+    border-radius: 8px;
+    transition: width 0.3s ease;
+    width: 0%;
+  }
+  .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .label { font-size: 13px; color: #aaa; }
+  .value { font-size: 13px; color: #eee; }
+
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #4ecca3; color: #1a1a2e;
+    padding: 10px 20px; border-radius: 8px;
+    font-size: 14px; font-weight: 600;
+    opacity: 0; transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 400px) {
+    .container { padding: 12px; }
+    .card { padding: 16px; }
+    .grid-8 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  }
+
+  .hidden { display: none; }
+  .mb-8 { margin-bottom: 8px; }
+  .mb-12 { margin-bottom: 12px; }
+  .mt-12 { margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <!-- Connection -->
+  <div class="card">
+    <h2>🔗 連線</h2>
+    <div class="conn-row mb-12">
+      <input type="text" id="espIp" placeholder="ESP32 IP 位址，例如 192.168.1.100" value="192.168.4.1">
+      <button class="btn" id="connectBtn">連線</button>
+    </div>
+    <div class="row">
+      <span><span class="status-dot offline" id="statusDot"></span><span id="statusText">未連線</span></span>
+      <span class="value" id="volumeDisplay">音量: --</span>
+    </div>
+  </div>
+
+  <!-- Global Color & Brightness -->
+  <div class="card">
+    <h2>🎨 全域顏色</h2>
+    <div class="mb-8">
+      <label class="label">顏色</label>
+      <input type="color" id="globalColor" value="#000064">
+    </div>
+    <div class="mb-8">
+      <div class="row">
+        <span class="label">亮度</span>
+        <span class="value" id="brightnessValue">30</span>
+      </div>
+      <input type="range" id="brightnessSlider" min="0" max="255" value="30">
+    </div>
+    <div class="row">
+      <button class="btn" id="applyGlobalBtn">套用</button>
+      <button class="btn btn-outline btn-sm" id="volumeModeToggle">📊 音量模式</button>
+    </div>
+
+    <div class="presets" id="presets"></div>
+  </div>
+
+  <!-- Individual LEDs -->
+  <div class="card">
+    <h2>💡 個別 LED</h2>
+    <p style="font-size:12px;color:#888;margin-bottom:10px;">點擊任一顆可單獨設定顏色</p>
+    <div class="grid-8" id="ledGrid"></div>
+    <div class="mt-12">
+      <input type="color" id="individualColor" value="#ff0000">
+      <button class="btn btn-sm" id="resetIndividualBtn" style="margin-top:8px;">重設全部為全域顏色</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DEFAULT_COLOR = { r: 0, g: 0, b: 100 };
+const PRESETS = [
+  { name: '藍', r: 0, g: 0, b: 255 },
+  { name: '紅', r: 255, g: 0, b: 0 },
+  { name: '綠', r: 0, g: 255, b: 0 },
+  { name: '黃', r: 255, g: 255, b: 0 },
+  { name: '紫', r: 255, g: 0, b: 255 },
+  { name: '青', r: 0, g: 255, b: 255 },
+  { name: '白', r: 255, g: 255, b: 255 },
+  { name: '橙', r: 255, g: 165, b: 0 },
+  { name: '粉', r: 255, g: 105, b: 180 },
+  { name: '淡藍', r: 100, g: 150, b: 255 },
+];
+
+let espIp = '';
+let connected = false;
+let individualOverrides = {};
+let volumeMode = true;
+let currentVolume = 0;
+
+// DOM refs
+const espIpInput = document.getElementById('espIp');
+const connectBtn = document.getElementById('connectBtn');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const volumeDisplay = document.getElementById('volumeDisplay');
+const globalColor = document.getElementById('globalColor');
+const brightnessSlider = document.getElementById('brightnessSlider');
+const brightnessValue = document.getElementById('brightnessValue');
+const applyGlobalBtn = document.getElementById('applyGlobalBtn');
+const volumeModeToggle = document.getElementById('volumeModeToggle');
+const ledGrid = document.getElementById('ledGrid');
+const individualColor = document.getElementById('individualColor');
+const resetIndividualBtn = document.getElementById('resetIndividualBtn');
+const presetsEl = document.getElementById('presets');
+const toastEl = document.getElementById('toast');
+
+let toastTimeout;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2000);
+}
+
+// Init LED grid
+for (let i = 0; i < 8; i++) {
+  const btn = document.createElement('div');
+  btn.className = 'led-btn';
+  btn.dataset.index = i;
+  const color = (i < 3) ? `rgb(${DEFAULT_COLOR.r * (i+1)/8}, ${DEFAULT_COLOR.g * (i+1)/8}, ${DEFAULT_COLOR.b * (i+1)/8})` : '#111';
+  btn.style.background = color;
+  const span = document.createElement('span');
+  span.className = 'led-num';
+  span.textContent = i;
+  btn.appendChild(span);
+  btn.addEventListener('click', () => openIndividualPicker(i));
+  ledGrid.appendChild(btn);
+}
+
+// Presets
+PRESETS.forEach(p => {
+  const btn = document.createElement('button');
+  btn.className = 'preset-btn';
+  btn.style.background = `rgb(${p.r},${p.g},${p.b})`;
+  btn.title = p.name;
+  btn.addEventListener('click', () => {
+    globalColor.value = rgbToHex(p.r, p.g, p.b);
+    sendGlobalColor(p.r, p.g, p.b, parseInt(brightnessSlider.value));
+  });
+  presetsEl.appendChild(btn);
+});
+
+function rgbToHex(r, g, b) {
+  return '#' + [r, g, b].map(x => {
+    const h = Math.round(x).toString(16);
+    return h.length === 1 ? '0' + h : h;
+  }).join('');
+}
+
+function hexToRgb(hex) {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result ? {
+    r: parseInt(result[1], 16),
+    g: parseInt(result[2], 16),
+    b: parseInt(result[3], 16)
+  } : null;
+}
+
+function buildUrl(path) {
+  return `http://${espIp}${path}`;
+}
+
+async function apiGet(path) {
+  try {
+    const res = await fetch(buildUrl(path), { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch (e) {
+    throw e;
+  }
+}
+
+// Connect / Status polling
+connectBtn.addEventListener('click', async () => {
+  espIp = espIpInput.value.trim();
+  if (!espIp) { showToast('請輸入 IP 位址'); return; }
+  connectBtn.textContent = '連線中...';
+  connectBtn.disabled = true;
+  try {
+    const data = await apiGet('/api/status');
+    connected = true;
+    statusDot.className = 'status-dot online';
+    statusText.textContent = '已連線';
+    showToast('連線成功');
+    if (data.volume !== undefined) {
+      currentVolume = data.volume;
+      updateVolumeDisplay(data.volume);
+    }
+    if (data.color) {
+      globalColor.value = rgbToHex(data.color.r, data.color.g, data.color.b);
+    }
+    if (data.brightness !== undefined) {
+      brightnessSlider.value = data.brightness;
+      brightnessValue.textContent = data.brightness;
+    }
+    startPolling();
+  } catch (e) {
+    connected = false;
+    statusDot.className = 'status-dot offline';
+    statusText.textContent = '連線失敗';
+    showToast('無法連線到 ESP32');
+  }
+  connectBtn.textContent = '連線';
+  connectBtn.disabled = false;
+});
+
+let pollingInterval;
+
+function startPolling() {
+  stopPolling();
+  pollingInterval = setInterval(async () => {
+    try {
+      const data = await apiGet('/api/status');
+      currentVolume = data.volume;
+      updateVolumeDisplay(data.volume);
+      if (data.color) {
+        globalColor.value = rgbToHex(data.color.r, data.color.g, data.color.b);
+      }
+      if (data.brightness !== undefined) {
+        brightnessSlider.value = data.brightness;
+        brightnessValue.textContent = data.brightness;
+      }
+      // Update LED grid from server state
+      if (data.leds) {
+        data.leds.forEach((led, i) => {
+          const btn = ledGrid.children[i];
+          if (btn) {
+            btn.style.background = `rgb(${led.r},${led.g},${led.b})`;
+          }
+        });
+      }
+    } catch (e) {
+      // connection lost
+    }
+  }, 2000);
+}
+
+function stopPolling() {
+  if (pollingInterval) {
+    clearInterval(pollingInterval);
+    pollingInterval = null;
+  }
+}
+
+function updateVolumeDisplay(vol) {
+  volumeDisplay.textContent = '音量: ' + vol;
+}
+
+// Brightness slider
+brightnessSlider.addEventListener('input', () => {
+  brightnessValue.textContent = brightnessSlider.value;
+});
+
+// Apply global color
+applyGlobalBtn.addEventListener('click', () => {
+  const rgb = hexToRgb(globalColor.value);
+  if (!rgb) return;
+  const brightness = parseInt(brightnessSlider.value);
+  sendGlobalColor(rgb.r, rgb.g, rgb.b, brightness);
+});
+
+async function sendGlobalColor(r, g, b, brightness) {
+  try {
+    const data = await apiGet(`/api/color?r=${r}&g=${g}&b=${b}&brightness=${brightness}`);
+    showToast('顏色已更新');
+  } catch (e) {
+    showToast('設定失敗');
+  }
+}
+
+// Volume mode toggle
+volumeModeToggle.addEventListener('click', () => {
+  volumeMode = !volumeMode;
+  volumeModeToggle.textContent = volumeMode ? '📊 音量模式' : '🎨 裝飾模式';
+  // Notify ESP32
+  apiGet(`/api/mode?mode=${volumeMode ? 'volume' : 'decorative'}`).catch(() => {});
+  showToast(volumeMode ? '切換為音量模式' : '切換為裝飾模式');
+});
+
+// Individual LED control
+function openIndividualPicker(index) {
+  const color = individualColor.value;
+  const rgb = hexToRgb(color);
+  if (!rgb) return;
+  sendIndividualLed(index, rgb.r, rgb.g, rgb.b);
+}
+
+async function sendIndividualLed(index, r, g, b) {
+  try {
+    const data = await apiGet(`/api/led?index=${index}&r=${r}&g=${g}&b=${b}`);
+    const btn = ledGrid.children[index];
+    if (btn) btn.style.background = `rgb(${r},${g},${b})`;
+    showToast(`LED ${index} 已設定`);
+  } catch (e) {
+    showToast('設定 LED 失敗');
+  }
+}
+
+resetIndividualBtn.addEventListener('click', async () => {
+  try {
+    await apiGet('/api/reset');
+    showToast('已重設為全域顏色');
+  } catch (e) {
+    showToast('重設失敗');
+  }
+});
+
+// Auto-connect on Enter
+espIpInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') connectBtn.click();
+});
+
+// Try to reconnect with stored IP
+const storedIp = localStorage.getItem('espIp');
+if (storedIp) {
+  espIpInput.value = storedIp;
+  // Auto connect after 500ms
+  setTimeout(() => connectBtn.click(), 500);
+}
+
+connectBtn.addEventListener('click', () => {
+  localStorage.setItem('espIp', espIpInput.value.trim());
+});
+</script>
+</body>
+</html>
